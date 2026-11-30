@@ -36,6 +36,14 @@
   #lista button.x{width:auto;background:none;color:var(--grey);font-size:18px;padding:0 4px;font-weight:400}
   .nota{font-size:13px;color:var(--grey);text-align:center;margin:12px 0 0}
   .msg{font-size:14px;text-align:center;margin:0 0 12px;min-height:1em}
+  #ver{display:none;border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 14px;font-size:14px;line-height:1.5;color:var(--soft)}
+  #ver .vt{font-weight:700;color:var(--ink);margin:0 0 8px}
+  #ver .vt.erro{color:var(--warn)}#ver .vt.ok{color:var(--brand)}
+  #ver ol{margin:0 0 10px;padding-left:20px}
+  #ver li{margin:0 0 10px}
+  #ver .q{display:block;font-size:13px;color:var(--grey);word-break:break-word}
+  #ver label.ck{display:flex;gap:8px;align-items:flex-start;margin:10px 0 8px;color:var(--ink);cursor:pointer}
+  #ver textarea{width:100%;min-height:70px;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;background:var(--card);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -46,6 +54,7 @@
   <div id="up">
     <label class="drop" id="drop"><b>Escolher PDF(s)</b><br><span style="font-size:13px">ou arraste os arquivos para cá · até 15 MB cada</span><input id="f" type="file" accept="application/pdf,.pdf" multiple></label>
     <ul id="lista"></ul>
+    <div id="ver"></div>
     <div class="msg erro" id="msg"></div>
     <button id="env" type="button" disabled>Enviar ao cliente</button>
     <div class="nota" id="nota"></div>
@@ -134,6 +143,9 @@
     var FE=CART?FC:"https://ypdvpytpajgkzglbzxwg.supabase.co/functions/v1/tradutora-entrega", VIA=false;
     var up=document.getElementById("up"), drop=document.getElementById("drop"), inp=document.getElementById("f"), lista=document.getElementById("lista"), msg=document.getElementById("msg"), env=document.getElementById("env"), nota=document.getElementById("nota");
     var box=document.querySelector(".box"), itens=[], ocupado=0, MAX=15*1048576, enviando=false;
+    /* v6 (30.11.2026, Ben): KI-Pruefung vor dem Senden. Fehler anzeigen; korrigieren + neu hochladen oder ankreuzen + begruenden und trotzdem senden.
+       Laeuft die Pruefung nicht (Fehler, > 7 Min.), ist Senden frei: nie ein Haenger. */
+    var ver=document.getElementById("ver"), V=null, poll=null, pollIni=0, ciente=false, just="", gen=0;
     var TIT=CART?"Entrega da apostila":"Entrega da tradução";
     t.textContent=TIT; m.textContent="Carregando…";
     function ch(extra){ return fetch(FE,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign(CART?{p:P,k:K,e:E}:{p:P,k:K},extra))}).then(function(r){ return r.json().catch(function(){ return {ok:false,erro:"resposta"}; }); }); }
@@ -152,17 +164,18 @@
         li.appendChild(n); li.appendChild(s); li.appendChild(st); li.appendChild(x); lista.appendChild(li);
       });
       var prontos=itens.filter(function(i){ return i.estado==="ok"; }).length;
-      env.disabled=enviando||ocupado>0||prontos===0;
       var DEST=CART?"à traduzme":VIA?"ao cartório":"ao cliente";
-      env.textContent=prontos>1?"Enviar "+prontos+" arquivos "+DEST:"Enviar "+DEST;
+      var pronto=CART||(V&&(V.estado==="aprovado"||V.estado==="indisponivel"||(V.estado==="reprovado"&&ciente&&just.length>=5)));
+      env.disabled=enviando||ocupado>0||prontos===0||(V&&V.estado==="rodando")||(V&&V.estado==="reprovado"&&!(ciente&&just.length>=5));
+      env.textContent=V&&V.estado==="rodando"?"Verificando…":!pronto&&!CART?"Verificar e enviar":prontos>1?"Enviar "+prontos+" arquivos "+DEST:"Enviar "+DEST;
     }
     function remover(it){
-      itens=itens.filter(function(i){ return i!==it; }); pintar();
+      itens=itens.filter(function(i){ return i!==it; }); zerar(); pintar();
       if(it.estado==="ok") ch({fase:"remover",nome:it.nome}).catch(function(){});
     }
     var ERR={pdf:"não é um PDF",nome:"nome inválido",grande:"maior que 15 MB",qtd:"máx. 15 arquivos",total:"arquivos grandes demais",storage:"falhou, tente de novo",db:"falhou, tente de novo",ja:"já enviado"};
     function subir(file){
-      var it={nome:file.name,bytes:file.size,estado:"subindo"}; 
+      var it={nome:file.name,bytes:file.size,estado:"subindo"}; zerar();
       itens=itens.filter(function(i){ return i.nome!==it.nome; }); itens.push(it);
       if(!/\.pdf$/i.test(file.name)){ it.estado="erro"; it.msg="só PDF"; pintar(); return; }
       if(file.size>MAX){ it.estado="erro"; it.msg="maior que 15 MB"; pintar(); return; }
@@ -185,15 +198,52 @@
     ["dragenter","dragover"].forEach(function(e){ drop.addEventListener(e,function(ev){ ev.preventDefault(); drop.classList.add("on"); }); });
     ["dragleave","drop"].forEach(function(e){ drop.addEventListener(e,function(ev){ ev.preventDefault(); drop.classList.remove("on"); }); });
     drop.addEventListener("drop",function(ev){ if(ev.dataTransfer&&ev.dataTransfer.files) receber(ev.dataTransfer.files); });
+    function esc(x){ return String(x==null?"":x).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+    function zerar(){ gen++; V=null; ciente=false; just=""; if(poll){ clearTimeout(poll); poll=null; } ver.style.display="none"; ver.innerHTML=""; }
+    function itemHtml(e){
+      return "<li><b>"+esc(e.arquivo||"")+(e.pagina?" · p. "+esc(e.pagina):"")+"</b>: "+esc(e.explicacao)
+        +(e.original?'<span class="q">Original: '+esc(e.original)+"</span>":"")+(e.atual?'<span class="q">Na tradução: '+esc(e.atual)+"</span>":"")+(e.correcao?'<span class="q">Correção: '+esc(e.correcao)+"</span>":"")+"</li>";
+    }
+    function mostrarVer(v){
+      V=v||null; if(!V||V.estado==="nenhuma"){ V=null; ver.style.display="none"; ver.innerHTML=""; pintar(); return; }
+      ver.style.display="block";
+      if(V.estado==="rodando"){ ver.innerHTML='<div class="vt">Verificando a tradução…</div>A revisão automática compara cada página com o original. Leva de 1 a 4 minutos'+(V.segundos?" ("+V.segundos+" s)":"")+'. Você pode deixar esta página aberta; se fechar, ao abrir o link de novo o resultado aparece aqui.'; agendar(); pintar(); return; }
+      if(V.estado==="indisponivel"){ ver.innerHTML='<div class="vt">Verificação automática indisponível</div>Desta vez a revisão automática não ficou pronta. Você pode enviar normalmente.'; pintar(); return; }
+      var av=(V.avisos||[]).length?'<div class="vt" style="margin-top:8px">Sugestões (não impedem o envio):</div><ol>'+V.avisos.map(itemHtml).join("")+"</ol>":"";
+      if(V.estado==="aprovado"){ ver.innerHTML='<div class="vt ok">\u2713 Revisão automática: nenhum erro encontrado.</div>'+av; pintar(); return; }
+      ver.innerHTML='<div class="vt erro">A revisão automática encontrou '+V.erros.length+' possível(is) erro(s):</div><ol>'+V.erros.map(itemHtml).join("")+"</ol>"+av
+        +'Corrija o PDF, remova o arquivo antigo (×) e anexe o corrigido: a revisão roda de novo. Se estiver tudo certo, marque abaixo e explique.'
+        +'<label class="ck"><input type="checkbox" id="vck"'+(ciente?" checked":"")+'> <span>Conferi os apontamentos. A tradução está correta e quero enviar assim.</span></label>'
+        +'<textarea id="vjust" maxlength="2000" placeholder="Explique por que está correto (obrigatório)">'+esc(just)+'</textarea>';
+      var ck=document.getElementById("vck"), ta=document.getElementById("vjust");
+      ck.onchange=function(){ ciente=ck.checked; pintar(); }; ta.oninput=function(){ just=ta.value.trim(); pintar(); };
+      pintar();
+    }
+    function agendar(){
+      if(poll) return; if(!pollIni) pollIni=Date.now();
+      var g=gen; poll=setTimeout(function(){ poll=null;
+        if(g!==gen||!V||V.estado!=="rodando") return;
+        if(Date.now()-pollIni>7*60000){ pollIni=0; mostrarVer({estado:"indisponivel"}); return; }
+        ch({fase:"verificacao"}).then(function(r){ if(g!==gen||!V||V.estado!=="rodando") return; if(r&&r.ok&&r.verificacao&&r.verificacao.estado!=="nenhuma"){ if(r.verificacao.estado!=="rodando") pollIni=0; mostrarVer(r.verificacao); } else agendar(); }).catch(function(){ agendar(); });
+      },5000);
+    }
+    function verificar(){
+      msg.textContent=""; pollIni=Date.now(); mostrarVer({estado:"rodando"}); var g=gen;
+      ch({fase:"verificar"}).then(function(r){ if(g!==gen) return; if(r&&r.ok&&r.verificacao){ if(r.verificacao.estado!=="rodando") pollIni=0; mostrarVer(r.verificacao); } else { pollIni=0; mostrarVer({estado:"indisponivel"}); } })
+        .catch(function(){ if(g!==gen) return; pollIni=0; mostrarVer({estado:"indisponivel"}); });
+    }
     env.onclick=function(){
       var prontos=itens.filter(function(i){ return i.estado==="ok"; }).length;
       if(!prontos||enviando) return;
+      if(!CART&&!V){ verificar(); return; }
       if(!window.confirm("Enviar "+(prontos>1?prontos+" arquivos":"1 arquivo")+" agora "+(CART?"para a traduzme":VIA?"para o cartório (apostila)":"para o cliente")+"?\nNão dá para desfazer.")) return;
       enviando=true; msg.textContent=""; env.textContent="Enviando…"; pintar();
-      ch({fase:"enviar"}).then(function(r){
+      ch(CART?{fase:"enviar"}:{fase:"enviar",ciente:!!ciente,justificativa:just}).then(function(r){
         enviando=false;
         if(r&&r.ok){ feito(r); return; }
-        var e=r&&r.erro; msg.textContent=e==="mail"?"Não consegui enviar o e-mail ao cliente. Seus arquivos estão salvos: clique em Enviar de novo em alguns instantes. Se continuar, avise o Ben.":e==="ocupado"?"O envio já está em andamento. Aguarde um minuto.":e==="sem_email"?"Falta o e-mail do cliente. Avise o Ben.":e==="nao_chegou"?"Primeiro clique em Chegou / Problema no e-mail e confirme a chegada de todos os originais em papel.":e==="aguarda_original"?"Aguarde o original apostilado: ele chega por e-mail. Traduza também a apostila e envie depois.":"Não deu certo. Tente de novo ou avise o Ben.";
+        var e=r&&r.erro;
+        if(e==="verificacao"){ mostrarVer(r.verificacao); msg.textContent="Confira os apontamentos acima antes de enviar."; return; }
+        msg.textContent=e==="mail"?"Não consegui enviar o e-mail ao cliente. Seus arquivos estão salvos: clique em Enviar de novo em alguns instantes. Se continuar, avise o Ben.":e==="ocupado"?"O envio já está em andamento. Aguarde um minuto.":e==="sem_email"?"Falta o e-mail do cliente. Avise o Ben.":e==="nao_chegou"?"Primeiro clique em Chegou / Problema no e-mail e confirme a chegada de todos os originais em papel.":e==="aguarda_original"?"Aguarde o original apostilado: ele chega por e-mail. Traduza também a apostila e envie depois.":"Não deu certo. Tente de novo ou avise o Ben.";
         pintar();
       }).catch(function(){ enviando=false; msg.textContent="Sem conexão. Seus arquivos estão salvos: clique em Enviar de novo."; pintar(); });
     };
@@ -209,6 +259,7 @@
       nota.textContent=CART?(r.teste?"TESTE":""):VIA?"":(r.para?"O e-mail vai para "+r.para+".":"");
       itens=(r.arquivos||[]).map(function(a){ return {nome:a.nome,bytes:a.bytes,estado:"ok"}; });
       up.style.display="block"; pintar();
+      if(!CART&&r.verificacao) mostrarVer(r.verificacao);
     }).catch(function(){ erro("Sem conexão. Abra o link de novo em instantes."); });
   }
 })();
