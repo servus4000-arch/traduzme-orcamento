@@ -166,7 +166,7 @@
       });
       var prontos=itens.filter(function(i){ return i.estado==="ok"; }).length;
       var DEST=CART?"à traduzme":VIA?"ao cartório":"ao cliente";
-      var pronto=CART||L||(V&&(V.estado==="aprovado"||V.estado==="indisponivel"||(V.estado==="reprovado"&&ciente&&just.length>=5)));
+      var pronto=CART||L||!VERIF||(V&&(V.estado==="aprovado"||V.estado==="indisponivel"||(V.estado==="reprovado"&&ciente&&just.length>=5)));
       env.disabled=enviando||ocupado>0||prontos===0||(!CART&&!L&&V&&(V.estado==="rodando"||V.estado==="aguarda"||(V.estado==="reprovado"&&!(ciente&&just.length>=5))));
       env.textContent=L?"Liberar e enviar "+DEST:V&&V.estado==="rodando"?"Verificando…":V&&V.estado==="aguarda"?"Aguardando liberação":!pronto&&!CART?"Verificar e enviar":V&&V.estado==="indisponivel"?"Enviar para conferência":prontos>1?"Enviar "+prontos+" arquivos "+DEST:"Enviar "+DEST;
     }
@@ -229,6 +229,7 @@
         ch({fase:"verificacao"}).then(function(r){ if(g!==gen||!V||V.estado!=="rodando") return; if(r&&r.ok&&r.verificacao&&r.verificacao.estado!=="nenhuma"){ if(r.verificacao.estado!=="rodando") pollIni=0; mostrarVer(r.verificacao); } else agendar(); }).catch(function(){ agendar(); });
       },5000);
     }
+    var VERIF=false;   /* 01.12.2026 Ben: KI-Pruefung aus (Kosten); wieder an = true + tradutora-entrega VERIF_ATIVA */
     function verificar(){
       msg.textContent=""; pollIni=Date.now(); mostrarVer({estado:"rodando"}); var g=gen;
       ch({fase:"verificar"}).then(function(r){ if(g!==gen) return; if(r&&r.ok&&r.verificacao){ if(r.verificacao.estado!=="rodando") pollIni=0; mostrarVer(r.verificacao); } else { pollIni=0; mostrarVer({estado:"indisponivel"}); } })
@@ -237,7 +238,7 @@
     env.onclick=function(){
       var prontos=itens.filter(function(i){ return i.estado==="ok"; }).length;
       if(!prontos||enviando) return;
-      if(!CART&&!L&&!V){ verificar(); return; }
+      if(VERIF&&!CART&&!L&&!V){ verificar(); return; }
       if(!CART&&!L&&V&&V.estado==="indisponivel"){ if(!window.confirm("Enviar para conferência da traduzme?\nO cliente recebe depois da liberação.")) return; }
       else if(!window.confirm((L?"Liberar e enviar ":"Enviar ")+(prontos>1?prontos+" arquivos":"1 arquivo")+" agora "+(CART?"para a traduzme":VIA?"para o cartório (apostila)":"para o cliente")+"?\nNão dá para desfazer.")) return;
       enviando=true; msg.textContent=""; env.textContent="Enviando…"; pintar();
