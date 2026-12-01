@@ -65,7 +65,7 @@
 <script>
 (function(){
   var FN="https://ypdvpytpajgkzglbzxwg.supabase.co/functions/v1/tradutora-acao";
-  var q=new URLSearchParams(location.search), P=q.get("p")||"", A=q.get("a")||"", K=q.get("k")||"", E=q.get("e")||"";
+  var q=new URLSearchParams(location.search), P=q.get("p")||"", A=q.get("a")||"", K=q.get("k")||"", E=q.get("e")||"", L=q.get("l")==="1";
   /* v4 (11.11.2026): Cartório (e-Apostila) – a=c_recebido | c_entregar, e=orig|trad, Funktion cartorio */
   var FC="https://ypdvpytpajgkzglbzxwg.supabase.co/functions/v1/cartorio", CART=A==="c_recebido"||A==="c_entregar"||A==="c_papel"||A==="c_rastreio";
   /* v5 (24.11.2026): Papier-Original – a=c_papel (Chegou je Dokument / Problema), a=c_rastreio (Rastreio der Ruecksendung), e=papel */
@@ -144,14 +144,15 @@
     var up=document.getElementById("up"), drop=document.getElementById("drop"), inp=document.getElementById("f"), lista=document.getElementById("lista"), msg=document.getElementById("msg"), env=document.getElementById("env"), nota=document.getElementById("nota");
     var box=document.querySelector(".box"), itens=[], ocupado=0, MAX=15*1048576, enviando=false;
     /* v6 (30.11.2026, Ben): KI-Pruefung vor dem Senden. Fehler anzeigen; korrigieren + neu hochladen oder ankreuzen + begruenden und trotzdem senden.
-       Laeuft die Pruefung nicht (Fehler, > 7 Min.), ist Senden frei: nie ein Haenger. */
+       v7 (01.12.2026, Ben): ohne Pruefergebnis (2 Versuche) geht nichts zum Kunden; Senden schickt die Lieferung zur Freigabe an Ben (Link mit l=1). */
     var ver=document.getElementById("ver"), V=null, poll=null, pollIni=0, ciente=false, just="", gen=0;
     var TIT=CART?"Entrega da apostila":"Entrega da tradução";
     t.textContent=TIT; m.textContent="Carregando…";
-    function ch(extra){ return fetch(FE,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign(CART?{p:P,k:K,e:E}:{p:P,k:K},extra))}).then(function(r){ return r.json().catch(function(){ return {ok:false,erro:"resposta"}; }); }); }
+    function ch(extra){ return fetch(FE,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign(CART?{p:P,k:K,e:E}:L?{p:P,k:K,l:1}:{p:P,k:K},extra))}).then(function(r){ return r.json().catch(function(){ return {ok:false,erro:"resposta"}; }); }); }
     function mb(b){ return b>=1048576?(b/1048576).toFixed(1).replace(".",",")+" MB":Math.max(1,Math.round(b/1024))+" KB"; }
     function feito(r){
       up.style.display="none"; t.innerHTML='<span class="ok">\u2713</span> Entrega enviada'; m.className="ok";
+      if(L){ m.textContent="Liberado: "+(r.cartorio?"a tradução foi para o cartório.":"o cliente recebeu a tradução por e-mail.")+(r.entregue_em?" ("+dataHora(r.entregue_em)+")":""); pq.textContent="Pedido #"+(r.pedido||""); return; }
       m.textContent=(CART?"Apostila recebida pela traduzme. Obrigado! O pagamento sai via Pix.":r.cartorio?"A tradução foi para o cartório para a apostila. O cliente recebe tudo junto assim que a apostila ficar pronta. Obrigado! O pagamento sai via Pix no dia da entrega.":"O cliente recebeu a tradução por e-mail do traduzme. Obrigado! O pagamento sai via Pix no dia da entrega.")+(r.entregue_em?" ("+dataHora(r.entregue_em)+")":""); pq.textContent="Pedido #"+(r.pedido||"");
     }
     function pintar(){
@@ -165,9 +166,9 @@
       });
       var prontos=itens.filter(function(i){ return i.estado==="ok"; }).length;
       var DEST=CART?"à traduzme":VIA?"ao cartório":"ao cliente";
-      var pronto=CART||(V&&(V.estado==="aprovado"||V.estado==="indisponivel"||(V.estado==="reprovado"&&ciente&&just.length>=5)));
-      env.disabled=enviando||ocupado>0||prontos===0||(V&&V.estado==="rodando")||(V&&V.estado==="reprovado"&&!(ciente&&just.length>=5));
-      env.textContent=V&&V.estado==="rodando"?"Verificando…":!pronto&&!CART?"Verificar e enviar":prontos>1?"Enviar "+prontos+" arquivos "+DEST:"Enviar "+DEST;
+      var pronto=CART||L||(V&&(V.estado==="aprovado"||V.estado==="indisponivel"||(V.estado==="reprovado"&&ciente&&just.length>=5)));
+      env.disabled=enviando||ocupado>0||prontos===0||(!CART&&!L&&V&&(V.estado==="rodando"||V.estado==="aguarda"||(V.estado==="reprovado"&&!(ciente&&just.length>=5))));
+      env.textContent=L?"Liberar e enviar "+DEST:V&&V.estado==="rodando"?"Verificando…":V&&V.estado==="aguarda"?"Aguardando liberação":!pronto&&!CART?"Verificar e enviar":V&&V.estado==="indisponivel"?"Enviar para conferência":prontos>1?"Enviar "+prontos+" arquivos "+DEST:"Enviar "+DEST;
     }
     function remover(it){
       itens=itens.filter(function(i){ return i!==it; }); zerar(); pintar();
@@ -207,8 +208,9 @@
     function mostrarVer(v){
       V=v||null; if(!V||V.estado==="nenhuma"){ V=null; ver.style.display="none"; ver.innerHTML=""; pintar(); return; }
       ver.style.display="block";
-      if(V.estado==="rodando"){ ver.innerHTML='<div class="vt">Verificando a tradução…</div>A revisão automática compara cada página com o original. Leva de 1 a 4 minutos'+(V.segundos?" ("+V.segundos+" s)":"")+'. Você pode deixar esta página aberta; se fechar, ao abrir o link de novo o resultado aparece aqui.'; agendar(); pintar(); return; }
-      if(V.estado==="indisponivel"){ ver.innerHTML='<div class="vt">Verificação automática indisponível</div>Desta vez a revisão automática não ficou pronta. Você pode enviar normalmente.'; pintar(); return; }
+      if(V.estado==="rodando"){ ver.innerHTML='<div class="vt">Verificando a tradução…</div>A revisão automática compara cada página com o original. Leva de 1 a 4 minutos'+(V.tentativa>1?" (segunda tentativa)":"")+(V.segundos?" ("+V.segundos+" s)":"")+'. Você pode deixar esta página aberta; se fechar, ao abrir o link de novo o resultado aparece aqui.'; agendar(); pintar(); return; }
+      if(V.estado==="indisponivel"){ ver.innerHTML='<div class="vt erro">A revisão automática não foi concluída.</div>Tentamos duas vezes e não houve resultado. Clique em Enviar para conferência: a traduzme confere a tradução e libera o envio. O cliente só recebe depois da liberação.'; pintar(); return; }
+      if(V.estado==="aguarda"){ ver.innerHTML='<div class="vt">Enviado para conferência</div>A revisão automática não foi concluída, por isso a traduzme confere a tradução e libera o envio ao cliente. Você não precisa fazer mais nada. Se quiser corrigir algo, remova o arquivo e anexe de novo.'; pintar(); return; }
       var av=(V.avisos||[]).length?'<div class="vt" style="margin-top:8px">Sugestões (não impedem o envio):</div><ol>'+V.avisos.map(itemHtml).join("")+"</ol>":"";
       if(V.estado==="aprovado"){ ver.innerHTML='<div class="vt ok">\u2713 Revisão automática: nenhum erro encontrado.</div>'+av; pintar(); return; }
       ver.innerHTML='<div class="vt erro">A revisão automática encontrou '+V.erros.length+' possível(is) erro(s):</div><ol>'+V.erros.map(itemHtml).join("")+"</ol>"+av
@@ -223,7 +225,7 @@
       if(poll) return; if(!pollIni) pollIni=Date.now();
       var g=gen; poll=setTimeout(function(){ poll=null;
         if(g!==gen||!V||V.estado!=="rodando") return;
-        if(Date.now()-pollIni>7*60000){ pollIni=0; mostrarVer({estado:"indisponivel"}); return; }
+        if(Date.now()-pollIni>16*60000){ pollIni=0; mostrarVer({estado:"indisponivel"}); return; }
         ch({fase:"verificacao"}).then(function(r){ if(g!==gen||!V||V.estado!=="rodando") return; if(r&&r.ok&&r.verificacao&&r.verificacao.estado!=="nenhuma"){ if(r.verificacao.estado!=="rodando") pollIni=0; mostrarVer(r.verificacao); } else agendar(); }).catch(function(){ agendar(); });
       },5000);
     }
@@ -235,14 +237,16 @@
     env.onclick=function(){
       var prontos=itens.filter(function(i){ return i.estado==="ok"; }).length;
       if(!prontos||enviando) return;
-      if(!CART&&!V){ verificar(); return; }
-      if(!window.confirm("Enviar "+(prontos>1?prontos+" arquivos":"1 arquivo")+" agora "+(CART?"para a traduzme":VIA?"para o cartório (apostila)":"para o cliente")+"?\nNão dá para desfazer.")) return;
+      if(!CART&&!L&&!V){ verificar(); return; }
+      if(!CART&&!L&&V&&V.estado==="indisponivel"){ if(!window.confirm("Enviar para conferência da traduzme?\nO cliente recebe depois da liberação.")) return; }
+      else if(!window.confirm((L?"Liberar e enviar ":"Enviar ")+(prontos>1?prontos+" arquivos":"1 arquivo")+" agora "+(CART?"para a traduzme":VIA?"para o cartório (apostila)":"para o cliente")+"?\nNão dá para desfazer.")) return;
       enviando=true; msg.textContent=""; env.textContent="Enviando…"; pintar();
       ch(CART?{fase:"enviar"}:{fase:"enviar",ciente:!!ciente,justificativa:just}).then(function(r){
         enviando=false;
+        if(r&&r.ok&&r.liberacao){ mostrarVer({estado:"aguarda"}); return; }
         if(r&&r.ok){ feito(r); return; }
         var e=r&&r.erro;
-        if(e==="verificacao"){ mostrarVer(r.verificacao); msg.textContent="Confira os apontamentos acima antes de enviar."; return; }
+        if(e==="verificacao"){ if(r.verificacao&&r.verificacao.estado==="rodando") pollIni=Date.now(); mostrarVer(r.verificacao); msg.textContent=r.verificacao&&r.verificacao.estado==="rodando"?"":"Confira os apontamentos acima antes de enviar."; return; }
         msg.textContent=e==="mail"?"Não consegui enviar o e-mail ao cliente. Seus arquivos estão salvos: clique em Enviar de novo em alguns instantes. Se continuar, avise o Ben.":e==="ocupado"?"O envio já está em andamento. Aguarde um minuto.":e==="sem_email"?"Falta o e-mail do cliente. Avise o Ben.":e==="nao_chegou"?"Primeiro clique em Chegou / Problema no e-mail e confirme a chegada de todos os originais em papel.":e==="aguarda_original"?"Aguarde o original apostilado: ele chega por e-mail. Traduza também a apostila e envie depois.":"Não deu certo. Tente de novo ou avise o Ben.";
         pintar();
       }).catch(function(){ enviando=false; msg.textContent="Sem conexão. Seus arquivos estão salvos: clique em Enviar de novo."; pintar(); });
@@ -259,7 +263,9 @@
       nota.textContent=CART?(r.teste?"TESTE":""):VIA?"":(r.para?"O e-mail vai para "+r.para+".":"");
       itens=(r.arquivos||[]).map(function(a){ return {nome:a.nome,bytes:a.bytes,estado:"ok"}; });
       up.style.display="block"; pintar();
-      if(!CART&&r.verificacao) mostrarVer(r.verificacao);
+      if(L){ m.textContent="Liberação (traduzme): confira os arquivos da tradutora e envie ao cliente."; nota.textContent=r.para?"O e-mail vai para "+r.para+".":""; }
+      else if(!CART&&r.aguarda_liberacao) mostrarVer({estado:"aguarda"});
+      else if(!CART&&r.verificacao){ if(r.verificacao.estado==="rodando") pollIni=Date.now(); mostrarVer(r.verificacao); }
     }).catch(function(){ erro("Sem conexão. Abra o link de novo em instantes."); });
   }
 })();
