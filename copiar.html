@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no,email=no,address=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Pix-Chave kopieren</title>
+<!-- copiar.html (04.12.2026, Ben): Kopieren-Knopf der Zahlungsmails an Ben (Uebersetzer + Cartorio).
+     Gmail fuehrt kein JavaScript aus, deshalb verlinkt der Knopf hierher. Die Chave steht nur im #Fragment
+     (#k=<chave>&n=<name>&v=<betrag>): das Fragment geht nie an den Server, nichts wird gespeichert oder geladen.
+     Kopiert sofort beim Oeffnen; wo der Browser das ohne Tipp verbietet (iPhone/Safari), ein grosser Knopf. -->
+<style>
+  :root{--ink:#13233a;--soft:#2d4260;--grey:#6a7384;--brand:#1a7a5e;--paper:#f4f2ec;--card:#fff;--line:#e7e3d9;--gold:#e9a400;--goldbg:#fff6e0}
+  @media (prefers-color-scheme:dark){:root{--ink:#eef1f5;--soft:#c9d2de;--grey:#9aa4b2;--brand:#4fc39c;--paper:#10161f;--card:#18212d;--line:#2a3442;--goldbg:#3a2e10}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--paper);color:var(--ink);font-family:Arial,Helvetica,sans-serif;padding:16px}
+  .box{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 22px;text-align:center}
+  .logo{font-weight:800;font-size:20px;letter-spacing:-.02em;margin-bottom:16px}
+  .lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;color:var(--grey);margin:0 0 4px}
+  .val{font-size:30px;font-weight:800;margin:0 0 14px}
+  .chave{font-family:Menlo,Consolas,monospace;font-size:19px;font-weight:700;word-break:break-all;background:var(--goldbg);border:1px dashed var(--gold);border-radius:10px;padding:14px 12px;margin:0 0 16px;-webkit-user-select:all;user-select:all}
+  button{width:100%;border:0;border-radius:10px;background:var(--brand);color:#fff;font-size:18px;font-weight:700;padding:16px 18px;cursor:pointer}
+  .ok{font-size:17px;font-weight:700;color:var(--brand);margin:14px 0 0;min-height:22px}
+  .hint{font-size:13px;color:var(--grey);margin:10px 0 0;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="logo">traduzme</div>
+  <div id="betrag" hidden><div class="lab" id="an">Überweisen</div><div class="val" id="v"></div></div>
+  <div class="lab">Pix-Chave</div>
+  <div class="chave" id="k">–</div>
+  <button id="b" type="button">Pix-Chave kopieren</button>
+  <div class="ok" id="ok"></div>
+  <div class="hint" id="hint">Danach in der Bank-App bei Pix einfügen.</div>
+</div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.hash.replace(/^#/, ""));
+  var k = (q.get("k") || "").trim().slice(0, 140), n = (q.get("n") || "").slice(0, 60), v = (q.get("v") || "").slice(0, 30);
+  var el = function (id) { return document.getElementById(id); };
+  if (!k) { el("k").textContent = "Keine Chave im Link"; el("b").hidden = true; return; }
+  el("k").textContent = k;
+  if (v) { el("betrag").hidden = false; el("v").textContent = v; if (n) el("an").textContent = "An " + n + " überweisen"; }
+  document.title = "Pix-Chave kopieren" + (n ? " · " + n : "");
+  function feito() { el("ok").textContent = "✓ Kopiert: in der Bank-App einfügen"; el("b").textContent = "Nochmal kopieren"; }
+  function antigo() {
+    var t = document.createElement("textarea"); t.value = k; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, k.length);
+    var r = false; try { r = document.execCommand("copy"); } catch (e) {} document.body.removeChild(t); return r;
+  }
+  function copiar(manual) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(k).then(feito, function () { if (manual && antigo()) feito(); else if (manual) el("ok").textContent = "Lange auf die Chave drücken und Kopieren wählen"; });
+    }
+    if (manual) { if (antigo()) feito(); else el("ok").textContent = "Lange auf die Chave drücken und Kopieren wählen"; }
+  }
+  el("b").addEventListener("click", function () { copiar(true); });
+  copiar(false);   /* Android/Chrome und Desktop: sofort in der Zwischenablage; iPhone braucht den Tipp auf den Knopf */
+})();
+</script>
+</body>
+</html>
